@@ -8,6 +8,8 @@
 //   • 429 / 503 / 409 idempotency_in_progress / network errors are retried (default 2 times), honouring Retry-After.
 //   • A non-2xx answer throws CutOptimError with the API's stable `code` (branch on it, never on the message).
 //   • engine:"max" answers 202 with a jobId: await client.waitForJob(jobId) — or register a webhook.
+//   • A large 2D / 1D / wood job that outgrows the synchronous time limit is handed off as a job: the client sends
+//     "async": "auto" and, on that 202, waits for the job itself, so optimize2d/1d/wood still resolve to the plan.
 import type * as T from './types.gen.js';
 import { VERSION } from './version.js';
 
@@ -72,11 +74,11 @@ export class CutOptim {
 
   // ── optimize (metered) ──
   /** 2D panels. engine:"max" answers with a JobAccepted (202) — see waitForJob. */
-  optimize2d(request: T.Optimize2dBody, opts?: CallOptions): Promise<T.Optimize2DResponse | JobAccepted> { return this.call('POST', '/v1/optimize/2d', request, opts, true); }
+  optimize2d(request: T.Optimize2dBody, opts?: CallOptions): Promise<T.Optimize2DResponse | JobAccepted> { return this.optimizeSync('/v1/optimize/2d', request, opts); }
   /** 1D linear cutting. */
-  optimize1d(request: T.Optimize1dBody, opts?: CallOptions): Promise<T.Optimize1DResponse> { return this.call('POST', '/v1/optimize/1d', request, opts, true); }
+  optimize1d(request: T.Optimize1dBody, opts?: CallOptions): Promise<T.Optimize1DResponse> { return this.optimizeSync('/v1/optimize/1d', request, opts); }
   /** Timber with cross-sections. */
-  optimizeWood(request: T.OptimizeWoodRequest, opts?: CallOptions): Promise<T.OptimizeWoodResponse> { return this.call('POST', '/v1/optimize/wood', request, opts, true); }
+  optimizeWood(request: T.OptimizeWoodRequest, opts?: CallOptions): Promise<T.OptimizeWoodResponse> { return this.optimizeSync('/v1/optimize/wood', request, opts); }
   /** True-shape nesting. engine:"max" answers with a JobAccepted (202). */
   optimizeNest(request: T.OptimizeNestRequest, opts?: CallOptions): Promise<T.OptimizeNestResponse | JobAccepted> { return this.call('POST', '/v1/optimize/nest', request, opts, true); }
 
@@ -94,6 +96,20 @@ export class CutOptim {
   /** True when an optimize answer is the async 202 of engine:"max". */
   static isJobAccepted(r: unknown): r is JobAccepted {
     return !!r && typeof r === 'object' && typeof (r as JobAccepted).jobId === 'string' && (r as JobAccepted).status === 'queued';
+  }
+
+  /** The 2D / 1D / wood optimize: asks for "async": "auto" (unless the request sets `async` itself) and, when the job
+   *  was handed off (202, status "running"), waits for it and returns its plan — the same value a 200 carries. A
+   *  handed-off job that fails throws CutOptimError with code "job_failed". engine:"max" still returns its JobAccepted. */
+  private async optimizeSync<R>(path: string, request: object, opts: CallOptions = {}): Promise<R> {
+    const body = 'async' in request ? request : { ...request, async: 'auto' };
+    const r = await this.call<any>('POST', path, body, opts, true);
+    if (r && typeof r.jobId === 'string' && r.status === 'running') {
+      const j = await this.waitForJob(r.jobId, { signal: opts.signal });
+      if (j.status === 'succeeded') return (j as unknown as { result: R }).result;
+      throw new CutOptimError(0, 'job_failed', (j as unknown as { error?: string }).error ?? `job ${r.jobId} failed`, { jobId: r.jobId }, null);
+    }
+    return r as R;
   }
 
   /** Poll GET /v1/jobs/{id} (no quota) until the job succeeded or failed. Honours pollAfterMs; default timeout 5 minutes. */
