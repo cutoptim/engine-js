@@ -80,7 +80,7 @@ export class CutOptim {
   /** Timber with cross-sections. */
   optimizeWood(request: T.OptimizeWoodRequest, opts?: CallOptions): Promise<T.OptimizeWoodResponse> { return this.optimizeSync('/v1/optimize/wood', request, opts); }
   /** True-shape nesting. engine:"max" answers with a JobAccepted (202). */
-  optimizeNest(request: T.OptimizeNestRequest, opts?: CallOptions): Promise<T.OptimizeNestResponse | JobAccepted> { return this.call('POST', '/v1/optimize/nest', request, opts, true); }
+  optimizeNest(request: T.OptimizeNestRequest, opts?: CallOptions): Promise<T.OptimizeNestResponse | JobAccepted> { return this.optimizeSync('/v1/optimize/nest', request, opts); }
 
   // ── free / account ──
   validate2d(request: T.Optimize2dBody, opts?: CallOptions): Promise<T.ValidateResponse> { return this.call('POST', '/v1/validate/2d', request, opts); }
@@ -98,7 +98,7 @@ export class CutOptim {
     return !!r && typeof r === 'object' && typeof (r as JobAccepted).jobId === 'string' && (r as JobAccepted).status === 'queued';
   }
 
-  /** The 2D / 1D / wood optimize: asks for "async": "auto" (unless the request sets `async` itself) and, when the job
+  /** The 2D / 1D / wood / nest optimize (nest since 2026-12-12): asks for "async": "auto" (unless the request sets `async` itself) and, when the job
    *  was handed off (202, status "running"), waits for it and returns its plan — the same value a 200 carries. A
    *  handed-off job that fails throws CutOptimError with code "job_failed". engine:"max" still returns its JobAccepted. */
   private async optimizeSync<R>(path: string, request: object, opts: CallOptions = {}): Promise<R> {
