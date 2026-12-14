@@ -53,6 +53,15 @@ export class CutOptimError extends Error {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A job id, or any object that carries it — the 202 JobAccepted, a JobStatus, the `details` of a CutOptimError. */
+export type JobRef = string | { jobId: string };
+/** Passing the whole object used to send `/v1/jobs/[object Object]` (box audit 2026-12-14: 156× from one tester). */
+function jobIdOf(job: JobRef): string {
+  if (typeof job === 'string') return job;
+  if (job && typeof job === 'object' && typeof (job as { jobId?: unknown }).jobId === 'string') return job.jobId;
+  throw new TypeError('getJob: pass the jobId string, or the object that carries a string jobId');
+}
 const newKey = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 export class CutOptim {
@@ -89,7 +98,8 @@ export class CutOptim {
   validateNest(request: T.OptimizeNestRequest, opts?: CallOptions): Promise<T.ValidateResponse> { return this.call('POST', '/v1/validate/nest', request, opts); }
   /** Read the parts out of an SVG or DXF file (needs a key, costs no quota). */
   importNest(request: T.NestImportRequest, opts?: CallOptions): Promise<T.NestImportResponse> { return this.call('POST', '/v1/import/nest', request, opts); }
-  getJob(jobId: string, opts?: CallOptions): Promise<JobStatus> { return this.call('GET', `/v1/jobs/${encodeURIComponent(jobId)}`, undefined, opts); }
+  /** GET /v1/jobs/{id} (no quota). Takes the job id, or the object that carries it (the 202 JobAccepted, a JobStatus). */
+  getJob(job: JobRef, opts?: CallOptions): Promise<JobStatus> { return this.call('GET', `/v1/jobs/${encodeURIComponent(jobIdOf(job))}`, undefined, opts); }
   usage(opts?: CallOptions): Promise<T.UsageResponse> { return this.call('GET', '/v1/usage', undefined, opts); }
   health(opts?: CallOptions): Promise<T.HealthResponse> { return this.call('GET', '/v1/health', undefined, opts); }
 
@@ -113,7 +123,8 @@ export class CutOptim {
   }
 
   /** Poll GET /v1/jobs/{id} (no quota) until the job succeeded or failed. Honours pollAfterMs; default timeout 5 minutes. */
-  async waitForJob(jobId: string, opts: { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal } = {}): Promise<JobStatus> {
+  async waitForJob(job: JobRef, opts: { timeoutMs?: number; intervalMs?: number; signal?: AbortSignal } = {}): Promise<JobStatus> {
+    const jobId = jobIdOf(job);
     const deadline = Date.now() + (opts.timeoutMs ?? 300_000);
     let wait = opts.intervalMs ?? 2000;
     for (;;) {

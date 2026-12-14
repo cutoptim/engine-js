@@ -212,7 +212,7 @@ new CutOptim({
 | `optimizeNest(req, opts?)` | `POST /v1/optimize/nest` | 1 call |
 | `validate2d` · `validate1d` · `validateWood` · `validateNest` | `POST /v1/validate/*` | free, no key |
 | `importNest(req)` | `POST /v1/import/nest` | free (key required) |
-| `getJob(id)` · `waitForJob(id)` | `GET /v1/jobs/{id}` | free |
+| `getJob(id)` · `waitForJob(id)` — `id` may also be the job object (the 202 answer, a job status), since 1.13.1 | `GET /v1/jobs/{id}` | free |
 | `usage()` | `GET /v1/usage` | free |
 | `health()` | `GET /v1/health` | free, no key |
 
